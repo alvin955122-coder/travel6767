@@ -38,7 +38,7 @@ ol,ul{margin:0;padding-left:20px}
 <body>
 <header>
   <h1>🌿 低碳智慧旅遊交通推薦系統</h1>
-  <p>免登入・整合大眾運輸方案・Google 地圖路線</p>
+  <p>免登入・整合大眾運輸方案・地圖與路線</p>
 </header>
 
 <main>
@@ -67,7 +67,7 @@ ol,ul{margin:0;padding-left:20px}
     <h2>2. 地圖與路線</h2>
     <iframe id="map" title="Google 地圖" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
     <div class="row"><button class="ghost" id="viewRoute">顯示起點</button><button class="ghost" id="viewPlace">顯示目的地</button></div>
-    <p class="note">地圖使用 OpenStreetMap，顯示起點或目的地位置；完整的大眾運輸路線請按「在 Google 地圖開啟」。</p>
+    <p class="note">地圖使用 OpenStreetMap，範圍涵蓋起點與目的地，標記位置為目的地；完整的大眾運輸路線請按「在 Google 地圖開啟」。</p>
   </section>
 
   <section class="card">
@@ -159,8 +159,16 @@ function osmEmbed(name){
   }
   $("map").src = src;
 }
+function osmRoute(origin, dest){
+  const a = COORDS[origin], b = COORDS[dest];
+  if (!a || !b) { osmEmbed(dest); return; }
+  const pad = 0.02;
+  const minLat = Math.min(a[0], b[0]) - pad, maxLat = Math.max(a[0], b[0]) + pad;
+  const minLon = Math.min(a[1], b[1]) - pad, maxLon = Math.max(a[1], b[1]) + pad;
+  $("map").src = `https://www.openstreetmap.org/export/embed.html?bbox=${minLon}%2C${minLat}%2C${maxLon}%2C${maxLat}&layer=mapnik&marker=${b[0]}%2C${b[1]}`;
+}
 // 之前的呼叫統一導向 OSM：只顯示地點，路線交給「在 Google 地圖開啟」
-function showMap(origin, dest, via){ osmEmbed(dest); }
+function showMap(origin, dest, via){ osmRoute(origin, dest); }
 function mapsLink(){
   if (!current) return null;
   const p = shown[selected];
@@ -235,7 +243,9 @@ async function exportTxt(){
 }
 
 // ---------- 事件 ----------
-$("region").addEventListener("change", fillRoutes);
+function previewRoute(){ const r = getRoute(); osmRoute(r.origin, r.dest); }
+$("region").addEventListener("change", ()=>{ fillRoutes(); previewRoute(); });
+$("route").addEventListener("change", previewRoute);
 $("go").addEventListener("click", query);
 $("export").addEventListener("click", exportTxt);
 $("openMaps").addEventListener("click", ()=>{
