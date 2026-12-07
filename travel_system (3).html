@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -30,6 +31,8 @@ iframe{width:100%;height:380px;border:0;border-radius:10px;background:var(--bg)}
 .full{grid-column:1/-1}
 ol,ul{margin:0;padding-left:20px}
 .note{font-size:.8rem;color:var(--sub);margin-top:8px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--accent);color:var(--accent-t);padding:8px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
+.toast.show{opacity:1}
 </style>
 </head>
 <body>
@@ -63,7 +66,7 @@ ol,ul{margin:0;padding-left:20px}
   <section class="card">
     <h2>2. Google 地圖路線</h2>
     <iframe id="map" title="Google 地圖" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-    <p class="note">地圖顯示起點到目的地的大眾運輸路線；點選左側方案可聚焦該方案的轉運站。</p>
+    <p class="note">地圖顯示起點到目的地的大眾運輸路線；點選左側方案可聚焦該方案的轉運站。若地圖空白，請按「在 Google 地圖開啟」。</p>
   </section>
 
   <section class="card">
@@ -77,6 +80,7 @@ ol,ul{margin:0;padding-left:20px}
   </section>
 </main>
 
+<div id="toast" class="toast" role="status"></div>
 <script>
 // ---------- 設定 ----------
 // 若有 Google Maps Embed API 金鑰，填在這裡可使用官方嵌入；留空則用免金鑰模式。
@@ -107,6 +111,16 @@ const ROUTES = {
       {name:"YouBike",modes:"校門口→(YouBike)→車站",cost:10,minutes:20,co2:0,days:1,via:""}]}]
 };
 const CAR_FACTOR = 2.5; // 自駕碳排為方案的倍數（示意值）
+
+// ---------- 頁面內提示（取代 alert）----------
+let toastTimer;
+function notify(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove("show"), 2500);
+}
 
 // ---------- 狀態 ----------
 const $ = id => document.getElementById(id);
@@ -191,19 +205,25 @@ function addHistory(text){
 }
 
 // ---------- 匯出文字檔 ----------
-function exportTxt(){
-  if (!current || !shown.length){ alert("請先查詢推薦"); return; }
+async function exportTxt(){
+  if (!current || !shown.length){ notify("請先查詢推薦"); return; }
   const lines = ["低碳智慧旅遊 交通行程表", "匯出時間：" + new Date().toLocaleString("zh-TW",{hour12:false}),
     "=".repeat(30), `【${current.origin} → ${current.dest}】`];
   shown.forEach((p,i)=>lines.push(`${i+1}. ${p.name}｜${p.modes}`,
     `   花費：${p.cost} 元　時間：${p.minutes} 分鐘　碳排：約 ${p.co2} kg`));
   lines.push("", "Google 地圖路線：" + mapsLink());
-  const blob = new Blob(["\ufeff" + lines.join("\n")], {type:"text/plain;charset=utf-8"});
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `行程表_${Date.now()}.txt`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  const fname = `行程表_${Date.now()}.txt`;
+  const text = "\ufeff" + lines.join("\n");
+  try {
+    const dl = window.claude && await claude.use("downloads");
+    if (dl) { await dl.save({filename: fname, data: text}); }
+    else {
+      // 本機直接開啟時的備援做法
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], {type:"text/plain;charset=utf-8"}));
+      a.download = fname; a.click(); URL.revokeObjectURL(a.href);
+    }
+  } catch (e) { notify("匯出已取消或失敗"); return; }
   addHistory("匯出行程表");
 }
 
@@ -213,7 +233,7 @@ $("go").addEventListener("click", query);
 $("export").addEventListener("click", exportTxt);
 $("openMaps").addEventListener("click", ()=>{
   const u = mapsLink();
-  if (u) window.open(u, "_blank", "noopener"); else alert("請先查詢推薦");
+  if (u) window.open(u, "_blank", "noopener"); else notify("請先查詢推薦");
 });
 $("plans").addEventListener("click", e=>{
   const el = e.target.closest(".plan");
