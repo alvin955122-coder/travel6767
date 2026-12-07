@@ -64,9 +64,10 @@ ol,ul{margin:0;padding-left:20px}
   </section>
 
   <section class="card">
-    <h2>2. Google 地圖路線</h2>
+    <h2>2. 地圖與路線</h2>
     <iframe id="map" title="Google 地圖" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-    <p class="note">地圖顯示起點到目的地的大眾運輸路線；點選左側方案可聚焦該方案的轉運站。若地圖空白，請按「在 Google 地圖開啟」。</p>
+    <div class="row"><button class="ghost" id="viewRoute">顯示起點</button><button class="ghost" id="viewPlace">顯示目的地</button></div>
+    <p class="note">地圖使用 OpenStreetMap，顯示起點或目的地位置；完整的大眾運輸路線請按「在 Google 地圖開啟」。</p>
   </section>
 
   <section class="card">
@@ -141,19 +142,25 @@ function fillRoutes(){
 function getRoute(){ return ROUTES[$("region").value][+$("route").value]; }
 
 // ---------- 地圖 ----------
-function showMap(origin, dest, via){
-  const o = encodeURIComponent(origin + " 台灣");
-  const d = encodeURIComponent(dest + " 台灣");
+// 地點座標（OpenStreetMap 需要座標）；查不到的地點顯示全台灣
+const COORDS = {
+  "台北車站":[25.0478,121.5170], "九份":[25.1092,121.8442], "淡水":[25.1677,121.4396],
+  "台中車站":[24.1370,120.6869], "日月潭":[23.8523,120.9154],
+  "高雄車站":[22.6394,120.3022], "旗津":[22.6125,120.2665]
+};
+function osmEmbed(name){
+  const c = COORDS[name];
   let src;
-  if (API_KEY) {
-    src = `https://www.google.com/maps/embed/v1/directions?key=${API_KEY}&origin=${o}&destination=${d}&mode=transit` +
-          (via ? `&waypoints=${encodeURIComponent(via)}` : "");
+  if (c) {
+    const d = 0.03;
+    src = `https://www.openstreetmap.org/export/embed.html?bbox=${c[1]-d}%2C${c[0]-d}%2C${c[1]+d}%2C${c[0]+d}&layer=mapnik&marker=${c[0]}%2C${c[1]}`;
   } else {
-    // 免金鑰模式：dirflg=r 代表大眾運輸
-    src = `https://maps.google.com/maps?saddr=${o}&daddr=${d}&dirflg=r&hl=zh-TW&output=embed`;
+    src = "https://www.openstreetmap.org/export/embed.html?bbox=119.9%2C21.8%2C122.1%2C25.4&layer=mapnik";
   }
   $("map").src = src;
 }
+// 之前的呼叫統一導向 OSM：只顯示地點，路線交給「在 Google 地圖開啟」
+function showMap(origin, dest, via){ osmEmbed(dest); }
 function mapsLink(){
   if (!current) return null;
   const p = shown[selected];
@@ -247,12 +254,25 @@ $("ranking").addEventListener("click", e=>{
   const a = e.target.closest(".preview");
   if (!a) return;
   e.preventDefault();
-  $("map").src = `https://maps.google.com/maps?q=${a.dataset.q}&hl=zh-TW&output=embed`;
+  showPlace(decodeURIComponent(a.dataset.q));
   $("map").scrollIntoView({behavior:"smooth", block:"center"});
+});
+
+// 景點地圖：只搜尋地點，比路線嵌入更穩定
+function showPlace(name){ osmEmbed(name.replace(" 台灣","")); }
+
+$("viewPlace").addEventListener("click", ()=>{
+  if (!current){ notify("請先查詢推薦"); return; }
+  showPlace(current.dest + " 台灣");
+});
+$("viewRoute").addEventListener("click", ()=>{
+  if (!current){ notify("請先查詢推薦"); return; }
+  showPlace(current.origin);
 });
 
 fillRegions();
 renderRanking();
+showPlace("台灣"); // 一開啟就顯示地圖，不再是空白
 </script>
 </body>
 </html>
