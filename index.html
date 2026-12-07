@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -24,11 +23,9 @@ button{padding:8px 14px;border:1px solid var(--accent);background:var(--accent);
 button.ghost{background:transparent;color:var(--accent)}
 .plan{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;cursor:pointer}
 .plan.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
-.plan b{font-size:1rem}
 .meta{color:var(--sub);font-size:.85rem}
 .tag{display:inline-block;background:var(--accent);color:var(--accent-t);border-radius:6px;padding:0 6px;font-size:.75rem;margin-left:6px}
 iframe{width:100%;height:380px;border:0;border-radius:10px;background:var(--bg)}
-.full{grid-column:1/-1}
 ol,ul{margin:0;padding-left:20px}
 .note{font-size:.8rem;color:var(--sub);margin-top:8px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--accent);color:var(--accent-t);padding:8px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
@@ -38,16 +35,17 @@ ol,ul{margin:0;padding-left:20px}
 <body>
 <header>
   <h1>🌿 低碳智慧旅遊交通推薦系統</h1>
-  <p>免登入・整合大眾運輸方案・地圖與路線</p>
+  <p>免登入・起點終點自由搭配・大眾運輸方案比較</p>
 </header>
 
 <main>
   <section class="card">
-    <h2>1. 選擇路線與條件</h2>
-    <label for="region">地區</label>
-    <select id="region"></select>
-    <label for="route">起點 → 目的地</label>
-    <select id="route"></select>
+    <h2>1. 選擇起點與終點</h2>
+    <label for="origin">起點</label>
+    <select id="origin"></select>
+    <label for="dest">終點</label>
+    <select id="dest"></select>
+    <div class="row"><button class="ghost" id="swap">⇄ 對調起點與終點</button></div>
     <label for="sort">排序方式</label>
     <select id="sort">
       <option value="cost">最低花費</option>
@@ -65,9 +63,9 @@ ol,ul{margin:0;padding-left:20px}
 
   <section class="card">
     <h2>2. 地圖與路線</h2>
-    <iframe id="map" title="Google 地圖" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-    <div class="row"><button class="ghost" id="viewRoute">顯示起點</button><button class="ghost" id="viewPlace">顯示目的地</button></div>
-    <p class="note">地圖使用 OpenStreetMap，範圍涵蓋起點與目的地，標記位置為目的地；完整的大眾運輸路線請按「在 Google 地圖開啟」。</p>
+    <iframe id="map" title="地圖" loading="lazy"></iframe>
+    <div class="row"><button class="ghost" id="viewOrigin">顯示起點</button><button class="ghost" id="viewDest">顯示終點</button></div>
+    <p class="note">地圖使用 OpenStreetMap，範圍涵蓋起點與終點，標記位置為終點；完整的大眾運輸路線請按「在 Google 地圖開啟」。</p>
   </section>
 
   <section class="card">
@@ -83,92 +81,139 @@ ol,ul{margin:0;padding-left:20px}
 
 <div id="toast" class="toast" role="status"></div>
 <script>
-// ---------- 設定 ----------
-// 若有 Google Maps Embed API 金鑰，填在這裡可使用官方嵌入；留空則用免金鑰模式。
-const API_KEY = "";
-
-// ---------- 資料（範例資料，請依實際官網校正）----------
-// via：該方案的轉運點，用來在地圖上聚焦（可留空）
-const ROUTES = {
-  "北部":[
-    {origin:"台北車站",dest:"九份",popularity:95,plans:[
-      {name:"客運直達",modes:"台北→(1062/965客運)→九份",cost:120,minutes:90,co2:1.2,days:1,via:""},
-      {name:"台鐵+公車",modes:"台北→(台鐵)→瑞芳→(公車)→九份",cost:130,minutes:80,co2:1.0,days:1,via:"瑞芳車站"},
-      {name:"台鐵+台灣好行",modes:"台北→(台鐵)→瑞芳→(台灣好行)→九份→金瓜石",cost:200,minutes:120,co2:1.3,days:2,via:"瑞芳車站"}]},
-    {origin:"台北車站",dest:"淡水",popularity:90,plans:[
-      {name:"捷運",modes:"台北→(捷運淡水信義線)→淡水",cost:45,minutes:40,co2:0.5,days:1,via:""},
-      {name:"捷運+YouBike",modes:"台北→(捷運)→淡水→(YouBike)→漁人碼頭",cost:60,minutes:70,co2:0.5,days:1,via:"淡水捷運站"}]}],
-  "中部":[
-    {origin:"台中車站",dest:"日月潭",popularity:88,plans:[
-      {name:"客運直達",modes:"台中→(南投客運)→日月潭",cost:200,minutes:120,co2:2.0,days:1,via:""},
-      {name:"高鐵+台灣好行",modes:"台中→(高鐵)→台中站→(台灣好行)→日月潭",cost:260,minutes:100,co2:1.8,days:2,via:"高鐵台中站"}]}],
-  "南部":[
-    {origin:"高雄車站",dest:"旗津",popularity:80,plans:[
-      {name:"捷運+渡輪",modes:"高雄→(捷運)→鼓山→(渡輪)→旗津",cost:60,minutes:40,co2:0.4,days:1,via:"西子灣站"},
-      {name:"捷運+渡輪+YouBike",modes:"高雄→(捷運)→鼓山→(渡輪)→旗津→(YouBike)",cost:75,minutes:70,co2:0.4,days:1,via:"西子灣站"}]}],
-  "校園周邊":[
-    {origin:"校門口",dest:"最近車站",popularity:60,plans:[
-      {name:"公車",modes:"校門口→(公車)→車站",cost:15,minutes:25,co2:0.2,days:1,via:""},
-      {name:"YouBike",modes:"校門口→(YouBike)→車站",cost:10,minutes:20,co2:0,days:1,via:""}]}]
-};
+// ---------- 精選路線（手動整理的範例方案，請依官網校正）----------
+const CURATED = [
+  {origin:"台北車站",dest:"九份",popularity:95,plans:[
+    {name:"客運直達",modes:"台北→(1062/965客運)→九份",cost:120,minutes:90,co2:1.2,days:1,via:""},
+    {name:"台鐵+公車",modes:"台北→(台鐵)→瑞芳→(公車)→九份",cost:130,minutes:80,co2:1.0,days:1,via:"瑞芳車站"},
+    {name:"台鐵+台灣好行",modes:"台北→(台鐵)→瑞芳→(台灣好行)→九份→金瓜石",cost:200,minutes:120,co2:1.3,days:2,via:"瑞芳車站"}]},
+  {origin:"台北車站",dest:"淡水",popularity:90,plans:[
+    {name:"捷運",modes:"台北→(捷運淡水信義線)→淡水",cost:45,minutes:40,co2:0.5,days:1,via:""},
+    {name:"捷運+YouBike",modes:"台北→(捷運)→淡水→(YouBike)→漁人碼頭",cost:60,minutes:70,co2:0.5,days:1,via:"淡水捷運站"}]},
+  {origin:"台中車站",dest:"日月潭",popularity:88,plans:[
+    {name:"客運直達",modes:"台中→(南投客運)→日月潭",cost:200,minutes:120,co2:2.0,days:1,via:""},
+    {name:"高鐵+台灣好行",modes:"台中→(高鐵)→台中站→(台灣好行)→日月潭",cost:260,minutes:100,co2:1.8,days:2,via:"高鐵台中站"}]},
+  {origin:"高雄車站",dest:"旗津",popularity:80,plans:[
+    {name:"捷運+渡輪",modes:"高雄→(捷運)→鼓山→(渡輪)→旗津",cost:60,minutes:40,co2:0.4,days:1,via:"西子灣站"},
+    {name:"捷運+渡輪+YouBike",modes:"高雄→(捷運)→鼓山→(渡輪)→旗津→(YouBike)",cost:75,minutes:70,co2:0.4,days:1,via:"西子灣站"}]}
+];
 const CAR_FACTOR = 2.5; // 自駕碳排為方案的倍數（示意值）
 
-// ---------- 頁面內提示（取代 alert）----------
+// ---------- 地點資料（座標為約略位置）----------
+const STATIONS = {
+  "台北車站":[25.0478,121.5170], "基隆車站":[25.1337,121.7396], "桃園車站":[24.9894,121.3140],
+  "中壢車站":[24.9535,121.2257], "新竹車站":[24.8017,120.9717], "苗栗車站":[24.5703,120.8228],
+  "台中車站":[24.1370,120.6869], "彰化車站":[24.0817,120.5387], "斗六車站":[23.7114,120.5413],
+  "嘉義車站":[23.4790,120.4411], "台南車站":[22.9971,120.2127], "高雄車站":[22.6394,120.3022],
+  "屏東車站":[22.6693,120.4858], "宜蘭車站":[24.7544,121.7585], "花蓮車站":[23.9936,121.6013],
+  "台東車站":[22.7936,121.1235]
+};
+const SPOTS = {
+  "九份":[25.1092,121.8442], "淡水":[25.1677,121.4396], "日月潭":[23.8523,120.9154], "旗津":[22.6125,120.2665],
+  "台北101":[25.0340,121.5645], "故宮博物院":[25.1023,121.5485], "十分老街":[25.0415,121.7745],
+  "鹿港老街":[24.0570,120.4350], "安平古堡":[23.0010,120.1600], "駁二藝術特區":[22.6200,120.2820],
+  "阿里山":[23.5100,120.8030], "太魯閣":[24.1580,121.6210], "墾丁":[21.9450,120.7960], "七星潭":[24.0300,121.6290]
+};
+// [校名, 縣市, 緯度, 經度]
+const UNIS = [
+  ["國立臺灣大學","台北",25.0170,121.5395],["國立臺灣師範大學","台北",25.0262,121.5279],["國立政治大學","台北",24.9886,121.5762],
+  ["國立臺灣科技大學","台北",25.0136,121.5413],["國立臺北科技大學","台北",25.0430,121.5345],["國立臺北教育大學","台北",25.0233,121.5372],
+  ["臺北市立大學","台北",25.0450,121.5183],["國立臺北商業大學","台北",25.0421,121.5253],["陽明交通大學（陽明校區）","台北",25.1186,121.5212],
+  ["國立臺北藝術大學","台北",25.1366,121.4691],["國立臺北護理健康大學","台北",25.1184,121.5081],["東吳大學","台北",25.0953,121.5339],
+  ["中國文化大學","台北",25.1360,121.5370],["世新大學","台北",24.9879,121.5440],["實踐大學","台北",25.0883,121.5267],
+  ["大同大學","台北",25.0663,121.5214],["銘傳大學（士林）","台北",25.0935,121.5260],["臺北醫學大學","台北",25.0258,121.5614],
+  ["輔仁大學","新北",25.0360,121.4325],["淡江大學","新北",25.1745,121.4500],["國立臺灣藝術大學","新北",25.0140,121.4307],
+  ["國立臺北大學","新北",24.9427,121.3688],["真理大學","新北",25.1713,121.4373],["國立臺灣海洋大學","基隆",25.1507,121.7747],
+  ["國立中央大學","桃園",24.9680,121.1950],["中原大學","桃園",24.9570,121.2420],["元智大學","桃園",24.9700,121.2670],
+  ["長庚大學","桃園",25.0398,121.3856],["國立清華大學","新竹",24.7961,120.9967],["陽明交通大學（交大校區）","新竹",24.7870,120.9970],
+  ["國立聯合大學","苗栗",24.5398,120.8251],["國立中興大學","台中",24.1213,120.6757],["逢甲大學","台中",24.1789,120.6475],
+  ["東海大學","台中",24.1790,120.6020],["靜宜大學","台中",24.2253,120.5798],["中山醫學大學","台中",24.1220,120.6520],
+  ["中國醫藥大學","台中",24.1510,120.6850],["亞洲大學","台中",24.0480,120.6890],["朝陽科技大學","台中",24.0711,120.7233],
+  ["國立臺中教育大學","台中",24.1360,120.6640],["國立彰化師範大學","彰化",24.0817,120.5600],["大葉大學","彰化",23.9560,120.5700],
+  ["國立雲林科技大學","雲林",23.6950,120.5360],["國立虎尾科技大學","雲林",23.7060,120.4310],["國立中正大學","嘉義",23.4910,120.4540],
+  ["國立嘉義大學","嘉義",23.4680,120.4800],["南華大學","嘉義",23.5640,120.4740],["國立成功大學","台南",22.9970,120.2170],
+  ["國立臺南大學","台南",22.9876,120.2038],["長榮大學","台南",22.9330,120.2840],["國立中山大學","高雄",22.6260,120.2650],
+  ["國立高雄師範大學","高雄",22.6485,120.3015],["高雄醫學大學","高雄",22.6487,120.3105],["國立高雄大學","高雄",22.7330,120.2830],
+  ["義守大學","高雄",22.7270,120.3280],["文藻外語大學","高雄",22.6548,120.3281],["國立屏東科技大學","屏東",22.6458,120.6061],
+  ["國立屏東大學","屏東",22.6590,120.4900],["國立宜蘭大學","宜蘭",24.7460,121.7600],["佛光大學","宜蘭",24.6850,121.7940],
+  ["國立東華大學","花蓮",23.8970,121.5430],["慈濟大學","花蓮",23.9060,121.5790],["國立臺東大學","台東",22.7444,121.1460]
+];
+const COORDS = Object.assign({}, STATIONS, SPOTS);
+const CITY = {};
+UNIS.forEach(([n, city, la, lo]) => { COORDS[n] = [la, lo]; CITY[n] = city; });
+const GROUPS = [["車站", Object.keys(STATIONS)], ["景點", Object.keys(SPOTS)], ["大專院校", UNIS.map(u => u[0])]];
+
+// ---------- 工具 ----------
+const $ = id => document.getElementById(id);
 let toastTimer;
 function notify(msg){
-  const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(()=>t.classList.remove("show"), 2500);
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=>t.classList.remove("show"), 2500);
+}
+function straightKm(a, b){
+  const t = x => x * Math.PI / 180, R = 6371;
+  const dLa = t(b[0]-a[0]), dLo = t(b[1]-a[1]);
+  const h = Math.sin(dLa/2)**2 + Math.cos(t(a[0]))*Math.cos(t(b[0]))*Math.sin(dLo/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+// ---------- 方案：精選路線優先，其餘依距離估算 ----------
+function getPlans(o, d){
+  const cur = CURATED.find(r => r.origin === o && r.dest === d);
+  if (cur) return {plans: cur.plans, estimated: false};
+  const s = straightKm(COORDS[o], COORDS[d]);   // 直線距離
+  const road = s * 1.3;                          // 約略道路距離
+  const P = [];
+  const add = (name, mode, cost, minutes, co2) => P.push({
+    name: name + "（估算）", modes: `${o}→(${mode})→${d}`,
+    cost: Math.round(cost), minutes: Math.round(minutes), co2: +co2.toFixed(1), days: 1, via: ""});
+  if (s < 0.5) add("步行", "步行", 0, Math.max(3, s*15), 0);
+  else {
+    if (road <= 6) add("YouBike", "YouBike", 10*Math.ceil((road*5+3)/30), road*5+3, 0);
+    if (s < 60) add("大眾運輸", "捷運/台鐵/公車", 15 + road*2.2, 15 + road*2.4, road*0.06);
+    if (s >= 30) {
+      add("台鐵", "台鐵＋市區接駁", s*2.8 + 20, 30 + s*0.9, s*0.045);
+      add("國道客運", "國道客運", s*1.7, 20 + s*1.2, s*0.06);
+    }
+    if (s >= 60) add("高鐵＋接駁", "高鐵＋市區接駁", s*5.0 + 30, 60 + s*0.25, s*0.035);
+  }
+  return {plans: P, estimated: true};
 }
 
 // ---------- 狀態 ----------
-const $ = id => document.getElementById(id);
-let current = null;   // 目前路線
-let shown = [];       // 目前顯示的方案
-let selected = 0;
+let current = null, shown = [], selected = 0, estimated = false;
 const history = [];
 
-// ---------- 初始化 ----------
-function fillRegions(){
-  $("region").innerHTML = Object.keys(ROUTES).map(r=>`<option>${r}</option>`).join("");
-  fillRoutes();
+// ---------- 下拉選單 ----------
+function fillSelect(id, def){
+  const el = $(id); el.innerHTML = "";
+  GROUPS.forEach(([label, names]) => {
+    const g = document.createElement("optgroup"); g.label = label;
+    names.forEach(n => {
+      const op = document.createElement("option");
+      op.value = n; op.textContent = CITY[n] ? `${n}（${CITY[n]}）` : n;
+      g.appendChild(op);
+    });
+    el.appendChild(g);
+  });
+  el.value = def;
 }
-function fillRoutes(){
-  const list = ROUTES[$("region").value];
-  $("route").innerHTML = list.map((r,i)=>`<option value="${i}">${r.origin} → ${r.dest}</option>`).join("");
-}
-function getRoute(){ return ROUTES[$("region").value][+$("route").value]; }
 
-// ---------- 地圖 ----------
-// 地點座標（OpenStreetMap 需要座標）；查不到的地點顯示全台灣
-const COORDS = {
-  "台北車站":[25.0478,121.5170], "九份":[25.1092,121.8442], "淡水":[25.1677,121.4396],
-  "台中車站":[24.1370,120.6869], "日月潭":[23.8523,120.9154],
-  "高雄車站":[22.6394,120.3022], "旗津":[22.6125,120.2665]
-};
+// ---------- 地圖（OpenStreetMap）----------
 function osmEmbed(name){
-  const c = COORDS[name];
-  let src;
-  if (c) {
-    const d = 0.03;
-    src = `https://www.openstreetmap.org/export/embed.html?bbox=${c[1]-d}%2C${c[0]-d}%2C${c[1]+d}%2C${c[0]+d}&layer=mapnik&marker=${c[0]}%2C${c[1]}`;
-  } else {
-    src = "https://www.openstreetmap.org/export/embed.html?bbox=119.9%2C21.8%2C122.1%2C25.4&layer=mapnik";
-  }
-  $("map").src = src;
+  const c = COORDS[name]; const d = 0.03;
+  $("map").src = c
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${c[1]-d}%2C${c[0]-d}%2C${c[1]+d}%2C${c[0]+d}&layer=mapnik&marker=${c[0]}%2C${c[1]}`
+    : "https://www.openstreetmap.org/export/embed.html?bbox=119.9%2C21.8%2C122.1%2C25.4&layer=mapnik";
 }
-function osmRoute(origin, dest){
-  const a = COORDS[origin], b = COORDS[dest];
-  if (!a || !b) { osmEmbed(dest); return; }
+function osmRoute(o, d){
+  const a = COORDS[o], b = COORDS[d];
+  if (!a || !b) { osmEmbed(d); return; }
   const pad = 0.02;
-  const minLat = Math.min(a[0], b[0]) - pad, maxLat = Math.max(a[0], b[0]) + pad;
-  const minLon = Math.min(a[1], b[1]) - pad, maxLon = Math.max(a[1], b[1]) + pad;
-  $("map").src = `https://www.openstreetmap.org/export/embed.html?bbox=${minLon}%2C${minLat}%2C${maxLon}%2C${maxLat}&layer=mapnik&marker=${b[0]}%2C${b[1]}`;
+  const x1 = Math.min(a[1], b[1]) - pad, x2 = Math.max(a[1], b[1]) + pad;
+  const y1 = Math.min(a[0], b[0]) - pad, y2 = Math.max(a[0], b[0]) + pad;
+  $("map").src = `https://www.openstreetmap.org/export/embed.html?bbox=${x1}%2C${y1}%2C${x2}%2C${y2}&layer=mapnik&marker=${b[0]}%2C${b[1]}`;
 }
-// 之前的呼叫統一導向 OSM：只顯示地點，路線交給「在 Google 地圖開啟」
-function showMap(origin, dest, via){ osmRoute(origin, dest); }
 function mapsLink(){
   if (!current) return null;
   const p = shown[selected];
@@ -177,19 +222,21 @@ function mapsLink(){
   if (p && p.via) u += `&waypoints=${encodeURIComponent(p.via)}`;
   return u;
 }
+function previewRoute(){ osmRoute($("origin").value, $("dest").value); }
 
 // ---------- 查詢與推薦 ----------
 function query(){
-  current = getRoute();
+  const o = $("origin").value, d = $("dest").value;
+  if (o === d){ notify("起點與終點不能相同"); return; }
+  current = {origin: o, dest: d};
   const days = Math.min(7, Math.max(1, parseInt($("days").value) || 1));
   const key = $("sort").value;
-  // 先依天數篩選，再依條件排序
-  shown = current.plans.filter(p => p.days <= days)
-    .sort((a,b)=> key==="cost" ? a.cost-b.cost : a.minutes-b.minutes);
+  const r = getPlans(o, d); estimated = r.estimated;
+  shown = r.plans.filter(p => p.days <= days)
+    .sort((a,b) => key==="cost" ? a.cost-b.cost : a.minutes-b.minutes);
   selected = 0;
-  renderPlans();
-  showMap(current.origin, current.dest, shown[0] && shown[0].via);
-  addHistory(`查詢 ${current.origin}→${current.dest}（${key==="cost"?"最低花費":"最短時間"}，${days}天）`);
+  renderPlans(); osmRoute(o, d);
+  addHistory(`查詢 ${o}→${d}（${key==="cost"?"最低花費":"最短時間"}，${days}天）`);
 }
 function renderPlans(){
   if (!shown.length){ $("plans").innerHTML = '<p class="meta">沒有符合條件的方案</p>'; return; }
@@ -198,18 +245,18 @@ function renderPlans(){
       <b>${p.name}</b>${i===0?'<span class="tag">推薦</span>':""}
       <div class="meta">${p.modes}</div>
       <div class="meta">💰 ${p.cost} 元　⏱ ${p.minutes} 分　🌱 碳排約 ${p.co2} kg（比自駕少約 ${(p.co2*(CAR_FACTOR-1)).toFixed(1)} kg）</div>
-    </div>`).join("");
+    </div>`).join("") +
+    (estimated ? '<p class="note">※ 此組合沒有精選資料，費用與時間為依距離估算，實際請以官方資訊為準。</p>' : "");
 }
 
 // ---------- 排行榜與歷史 ----------
 function renderRanking(){
-  const all = Object.entries(ROUTES).flatMap(([region,list])=>list.map(r=>({...r,region})));
-  all.sort((a,b)=>b.popularity-a.popularity);
+  const all = CURATED.slice().sort((a,b)=>b.popularity-a.popularity);
   $("ranking").innerHTML = all.map(r=>{
     const best = Math.min(...r.plans.map(p=>p.co2));
     const q = encodeURIComponent(r.dest + " 台灣");
-    return `<li>${r.origin} → ${r.dest}（${r.region}）<span class="meta">人氣 ${r.popularity}，最低碳排 ${best} kg</span>
-      <br><a href="#" class="preview" data-q="${q}">在上方地圖預覽</a> ｜
+    return `<li>${r.origin} → ${r.dest}<span class="meta">　人氣 ${r.popularity}，最低碳排 ${best} kg</span>
+      <br><a href="#" class="preview" data-d="${r.dest}">在上方地圖預覽</a> ｜
       <a href="https://www.google.com/maps/search/?api=1&query=${q}" target="_blank" rel="noopener">在 Google 地圖查看評價與照片</a></li>`;
   }).join("");
 }
@@ -226,6 +273,7 @@ async function exportTxt(){
     "=".repeat(30), `【${current.origin} → ${current.dest}】`];
   shown.forEach((p,i)=>lines.push(`${i+1}. ${p.name}｜${p.modes}`,
     `   花費：${p.cost} 元　時間：${p.minutes} 分鐘　碳排：約 ${p.co2} kg`));
+  if (estimated) lines.push("", "※ 費用與時間為依距離估算，實際請以官方資訊為準。");
   lines.push("", "Google 地圖路線：" + mapsLink());
   const fname = `行程表_${Date.now()}.txt`;
   const text = "\ufeff" + lines.join("\n");
@@ -233,7 +281,6 @@ async function exportTxt(){
     const dl = window.claude && await claude.use("downloads");
     if (dl) { await dl.save({filename: fname, data: text}); }
     else {
-      // 本機直接開啟時的備援做法
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([text], {type:"text/plain;charset=utf-8"}));
       a.download = fname; a.click(); URL.revokeObjectURL(a.href);
@@ -243,46 +290,33 @@ async function exportTxt(){
 }
 
 // ---------- 事件 ----------
-function previewRoute(){ const r = getRoute(); osmRoute(r.origin, r.dest); }
-$("region").addEventListener("change", ()=>{ fillRoutes(); previewRoute(); });
-$("route").addEventListener("change", previewRoute);
+$("origin").addEventListener("change", previewRoute);
+$("dest").addEventListener("change", previewRoute);
+$("swap").addEventListener("click", ()=>{
+  const o = $("origin").value; $("origin").value = $("dest").value; $("dest").value = o; previewRoute();
+});
 $("go").addEventListener("click", query);
 $("export").addEventListener("click", exportTxt);
 $("openMaps").addEventListener("click", ()=>{
   const u = mapsLink();
   if (u) window.open(u, "_blank", "noopener"); else notify("請先查詢推薦");
 });
+$("viewOrigin").addEventListener("click", ()=>osmEmbed($("origin").value));
+$("viewDest").addEventListener("click", ()=>osmEmbed($("dest").value));
 $("plans").addEventListener("click", e=>{
-  const el = e.target.closest(".plan");
-  if (!el) return;
-  selected = +el.dataset.i;
-  renderPlans();
-  showMap(current.origin, current.dest, shown[selected].via);
+  const el = e.target.closest(".plan"); if (!el) return;
+  selected = +el.dataset.i; renderPlans();
 });
-
 $("ranking").addEventListener("click", e=>{
-  const a = e.target.closest(".preview");
-  if (!a) return;
-  e.preventDefault();
-  showPlace(decodeURIComponent(a.dataset.q));
+  const a = e.target.closest(".preview"); if (!a) return;
+  e.preventDefault(); osmEmbed(a.dataset.d);
   $("map").scrollIntoView({behavior:"smooth", block:"center"});
 });
 
-// 景點地圖：只搜尋地點，比路線嵌入更穩定
-function showPlace(name){ osmEmbed(name.replace(" 台灣","")); }
-
-$("viewPlace").addEventListener("click", ()=>{
-  if (!current){ notify("請先查詢推薦"); return; }
-  showPlace(current.dest + " 台灣");
-});
-$("viewRoute").addEventListener("click", ()=>{
-  if (!current){ notify("請先查詢推薦"); return; }
-  showPlace(current.origin);
-});
-
-fillRegions();
+fillSelect("origin", "台北車站");
+fillSelect("dest", "九份");
 renderRanking();
-showPlace("台灣"); // 一開啟就顯示地圖，不再是空白
+previewRoute();
 </script>
 </body>
 </html>
