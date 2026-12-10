@@ -1,9 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>低碳智慧旅遊交通推薦系統</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#f6f8f7;--card:#fff;--text:#1d2b25;--sub:#5d6b64;--line:#dfe6e2;--accent:#2e7d5b;--accent-t:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#141a17;--card:#1d2621;--text:#e6efe9;--sub:#9db0a5;--line:#2c3932;--accent:#4cb887;--accent-t:#0e1512}}
@@ -25,7 +27,11 @@ button.ghost{background:transparent;color:var(--accent)}
 .plan.active{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
 .meta{color:var(--sub);font-size:.85rem}
 .tag{display:inline-block;background:var(--accent);color:var(--accent-t);border-radius:6px;padding:0 6px;font-size:.75rem;margin-left:6px}
-iframe{width:100%;height:380px;border:0;border-radius:10px;background:var(--bg)}
+#map{height:380px;border-radius:10px;position:relative;z-index:0;background:var(--bg)}
+.pick{position:relative}
+.sug{position:absolute;left:0;right:0;top:100%;margin:2px 0 0;padding:4px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:8px;max-height:260px;overflow:auto;z-index:1200;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+.sug li{padding:6px 8px;border-radius:6px;cursor:pointer}
+.sug li:hover{background:var(--bg)}
 ol,ul{margin:0;padding-left:20px}
 .note{font-size:.8rem;color:var(--sub);margin-top:8px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--accent);color:var(--accent-t);padding:8px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
@@ -41,10 +47,10 @@ ol,ul{margin:0;padding-left:20px}
 <main>
   <section class="card">
     <h2>1. 選擇起點與終點</h2>
-    <label for="origin">起點</label>
-    <select id="origin"></select>
-    <label for="dest">終點</label>
-    <select id="dest"></select>
+    <label for="origin">起點（輸入關鍵字搜尋）</label>
+    <div class="pick"><input id="origin" type="search" placeholder="例如：台北車站、成功大學、高鐵台中站" autocomplete="off"><ul class="sug" hidden></ul></div>
+    <label for="dest">終點（輸入關鍵字搜尋）</label>
+    <div class="pick"><input id="dest" type="search" placeholder="例如：九份、墾丁、淡江大學" autocomplete="off"><ul class="sug" hidden></ul></div>
     <div class="row"><button class="ghost" id="swap">⇄ 對調起點與終點</button></div>
     <label for="sort">排序方式</label>
     <select id="sort">
@@ -63,9 +69,10 @@ ol,ul{margin:0;padding-left:20px}
 
   <section class="card">
     <h2>2. 地圖與路線</h2>
-    <iframe id="map" title="地圖" loading="lazy"></iframe>
+    <div id="map"></div>
+    <p class="note" id="routeInfo"></p>
     <div class="row"><button class="ghost" id="viewOrigin">顯示起點</button><button class="ghost" id="viewDest">顯示終點</button></div>
-    <p class="note">地圖使用 OpenStreetMap，範圍涵蓋起點與終點，標記位置為終點；完整的大眾運輸路線請按「在 Google 地圖開啟」。</p>
+    <p class="note">清單找不到的地點，輸入名稱後選「在全台灣地圖搜尋」（OpenStreetMap 資料）。</p>
   </section>
 
   <section class="card">
@@ -80,6 +87,7 @@ ol,ul{margin:0;padding-left:20px}
 </main>
 
 <div id="toast" class="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 // ---------- 精選路線（手動整理的範例方案，請依官網校正）----------
 const CURATED = [
@@ -138,6 +146,10 @@ const UNIS = [
   ["國立屏東大學","屏東",22.6590,120.4900],["國立宜蘭大學","宜蘭",24.7460,121.7600],["佛光大學","宜蘭",24.6850,121.7940],
   ["國立東華大學","花蓮",23.8970,121.5430],["慈濟大學","花蓮",23.9060,121.5790],["國立臺東大學","台東",22.7444,121.1460]
 ];
+const MORE_ST = "高鐵桃園站,25.0129,121.2146;高鐵新竹站,24.8081,121.0409;高鐵苗栗站,24.6060,120.8250;高鐵台中站,24.1125,120.6150;高鐵彰化站,23.8740,120.5780;高鐵雲林站,23.7360,120.4160;高鐵嘉義站,23.4590,120.3250;高鐵台南站,22.9250,120.2860;高鐵左營站,22.6870,120.3070;松山機場,25.0630,121.5520;桃園機場,25.0777,121.2328;台中機場,24.2640,120.6210;高雄機場,22.5770,120.3500";
+const MORE_SP = "龍山寺,25.0371,121.5000;中正紀念堂,25.0361,121.5217;國父紀念館,25.0402,121.5603;西門町,25.0420,121.5081;士林夜市,25.0881,121.5243;饒河夜市,25.0508,121.5779;寧夏夜市,25.0560,121.5153;華山1914文創園區,25.0441,121.5294;松山文創園區,25.0436,121.5603;大稻埕,25.0558,121.5097;北投溫泉,25.1366,121.5069;陽明山,25.1560,121.5470;象山,25.0270,121.5710;貓空,24.9690,121.5880;台北市立動物園,24.9984,121.5810;迪化街,25.0617,121.5101;行天宮,25.0596,121.5338;剝皮寮歷史街區,25.0369,121.5008;台北市立美術館,25.0724,121.5249;國立台灣博物館,25.0427,121.5150;大安森林公園,25.0300,121.5360;野柳地質公園,25.2064,121.6930;烏來,24.8650,121.5510;平溪,25.0250,121.7400;淡水漁人碼頭,25.1830,121.4120;金山老街,25.2220,121.6370;福隆海水浴場,25.0200,121.9460;鶯歌老街,24.9540,121.3540;三峽老街,24.9340,121.3690;十三行博物館,25.1280,121.4000;八里左岸,25.1500,121.4000;碧潭,24.9570,121.5400;石碇,24.9910,121.6590;基隆廟口夜市,25.1286,121.7437;和平島公園,25.1580,121.7600;正濱漁港,25.1490,121.7690;大溪老街,24.8860,121.2870;石門水庫,24.8140,121.2480;慈湖,24.8330,121.2990;內灣老街,24.7060,121.1810;北埔老街,24.6970,121.0550;新竹城隍廟,24.8040,120.9680;新竹動物園,24.7960,120.9780;南寮漁港,24.8530,120.9250;南庄老街,24.5990,121.0000;三義木雕街,24.4120,120.7700;彩虹眷村,24.1250,120.6200;高美濕地,24.3110,120.5500;逢甲夜市,24.1790,120.6460;一中商圈,24.1480,120.6850;國立自然科學博物館,24.1570,120.6660;台中國家歌劇院,24.1630,120.6400;宮原眼科,24.1380,120.6850;台中公園,24.1460,120.6820;武陵農場,24.3600,121.3100;谷關,24.2000,121.0050;大坑,24.1900,120.7100;彰化扇形車庫,24.0790,120.5370;八卦山大佛,24.0770,120.5530;田尾公路花園,23.8960,120.5120;王功漁港,23.9600,120.3200;清境農場,24.0600,121.1650;合歡山,24.1430,121.2740;溪頭,23.6700,120.7980;集集車站,23.8310,120.7810;車埕,23.8340,120.8620;九族文化村,23.8700,120.9400;北港朝天宮,23.5700,120.3030;奮起湖,23.5080,120.7110;檜意森活村,23.4850,120.4630;嘉義文化路夜市,23.4800,120.4500;朴子配天宮,23.4640,120.2480;赤崁樓,22.9970,120.2025;神農街,22.9970,120.1960;花園夜市,23.0070,120.2060;奇美博物館,22.9340,120.2260;七股鹽山,23.1480,120.0630;四草綠色隧道,23.0300,120.1350;億載金城,22.9900,120.1600;台南孔廟,22.9910,120.2040;林百貨,22.9920,120.2030;烏山頭水庫,23.2050,120.4040;蓮池潭,22.6820,120.2990;美麗島站,22.6310,120.3020;六合夜市,22.6325,120.3015;瑞豐夜市,22.6660,120.3040;西子灣,22.6250,120.2630;佛光山佛陀紀念館,22.7570,120.4420;高雄85大樓,22.6118,120.3000;壽山動物園,22.6370,120.2660;夢時代,22.6070,120.3060;衛武營藝術文化中心,22.6250,120.3430;恆春古城,22.0020,120.7440;鵝鑾鼻燈塔,21.9020,120.8530;小琉球,22.3400,120.3700;國立海洋生物博物館,22.0450,120.7000;東港,22.4660,120.4540;礁溪溫泉,24.6700,121.7740;羅東夜市,24.6770,121.7710;蘇澳冷泉,24.5940,121.8510;梅花湖,24.6560,121.6180;冬山河親水公園,24.6590,121.7860;花蓮東大門夜市,23.9800,121.6030;清水斷崖,24.2200,121.6900;瑞穗溫泉,23.4960,121.3760;松園別館,23.9930,121.6240;池上,23.1240,121.2190;知本溫泉,22.7120,121.0390;三仙台,23.1240,121.4080;綠島,22.6600,121.4900;蘭嶼,22.0500,121.5500;鹿野高台,22.9170,121.1370;澎湖馬公,23.5650,119.5790;金門金城,24.4340,118.3180;馬祖南竿,26.1600,119.9500";
+function parseInto(str, obj){ str.split(";").forEach(t => { const [n, la, lo] = t.split(","); obj[n] = [+la, +lo]; }); }
+parseInto(MORE_ST, STATIONS); parseInto(MORE_SP, SPOTS);
 const COORDS = Object.assign({}, STATIONS, SPOTS);
 const CITY = {};
 UNIS.forEach(([n, city, la, lo]) => { COORDS[n] = [la, lo]; CITY[n] = city; });
@@ -184,36 +196,91 @@ function getPlans(o, d){
 let current = null, shown = [], selected = 0, estimated = false;
 const history = [];
 
-// ---------- 下拉選單 ----------
-function fillSelect(id, def){
-  const el = $(id); el.innerHTML = "";
-  GROUPS.forEach(([label, names]) => {
-    const g = document.createElement("optgroup"); g.label = label;
-    names.forEach(n => {
-      const op = document.createElement("option");
-      op.value = n; op.textContent = CITY[n] ? `${n}（${CITY[n]}）` : n;
-      g.appendChild(op);
-    });
-    el.appendChild(g);
+// ---------- 搜尋選擇器 ----------
+const val = id => $(id).dataset.name;
+const esc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dispName = n => CITY[n] ? `${n}（${CITY[n]}）` : n;
+const ALL = [];
+GROUPS.forEach(([cat, names]) => names.forEach(n => ALL.push({name:n, cat, city:CITY[n]||""})));
+function setPlace(id, name){ const el = $(id); el.dataset.name = name; el.value = dispName(name); }
+function validPlace(id){ const n = val(id); return n && COORDS[n] && $(id).value === dispName(n); }
+function makePicker(id){
+  const input = $(id), ul = input.nextElementSibling; let online = [];
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    const list = (q ? ALL.filter(p => (p.name+p.city+p.cat).toLowerCase().includes(q)) : ALL.filter(p => p.cat==="車站").slice(0,8)).slice(0,8);
+    let h = list.map(p => `<li data-n="${esc(p.name)}">${esc(p.name)}<span class="meta"> ${esc(p.city||p.cat)}</span></li>`).join("");
+    if (q) h += `<li data-s="1">🔍 在全台灣地圖搜尋「${esc(input.value.trim())}」</li>`;
+    ul.innerHTML = h; ul.hidden = !h;
+  };
+  const choose = name => { setPlace(id, name); ul.hidden = true; previewRoute(); };
+  async function onlineSearch(q){
+    ul.innerHTML = '<li class="meta">搜尋中…</li>'; ul.hidden = false;
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=tw&accept-language=zh-TW&q=${encodeURIComponent(q)}`);
+      const j = await r.json();
+      online = j.map(x => ({name: x.name || x.display_name.split(",")[0], full: x.display_name.split(",").slice(0,3).join(" "), c:[+x.lat, +x.lon]}));
+      ul.innerHTML = online.length ? online.map((p,i) => `<li data-i="${i}">${esc(p.name)}<span class="meta"> ${esc(p.full)}</span></li>`).join("") : '<li class="meta">找不到，請換個關鍵字</li>';
+    } catch (e) { ul.innerHTML = '<li class="meta">搜尋失敗，請檢查網路</li>'; }
+  }
+  ul.addEventListener("mousedown", e => {
+    const li = e.target.closest("li"); if (!li) return; e.preventDefault();
+    if (li.dataset.n) choose(li.dataset.n);
+    else if (li.dataset.s) onlineSearch(input.value.trim());
+    else if (li.dataset.i) {
+      const p = online[+li.dataset.i]; let n = p.name;
+      while (COORDS[n] && straightKm(COORDS[n], p.c) > 1) n += "＊";
+      COORDS[n] = p.c; choose(n);
+    }
   });
-  el.value = def;
+  input.addEventListener("input", render);
+  input.addEventListener("focus", () => { input.select(); render(); });
+  input.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return; e.preventDefault();
+    const f = ul.querySelector("li[data-n],li[data-i]");
+    if (f) f.dispatchEvent(new MouseEvent("mousedown", {bubbles:true}));
+    else if (input.value.trim()) onlineSearch(input.value.trim());
+  });
+  document.addEventListener("click", e => { if (!input.parentElement.contains(e.target)) ul.hidden = true; });
 }
 
-// ---------- 地圖（OpenStreetMap）----------
-function osmEmbed(name){
-  const c = COORDS[name]; const d = 0.03;
-  $("map").src = c
-    ? `https://www.openstreetmap.org/export/embed.html?bbox=${c[1]-d}%2C${c[0]-d}%2C${c[1]+d}%2C${c[0]+d}&layer=mapnik&marker=${c[0]}%2C${c[1]}`
-    : "https://www.openstreetmap.org/export/embed.html?bbox=119.9%2C21.8%2C122.1%2C25.4&layer=mapnik";
+// ---------- 地圖與路線（Leaflet + OpenStreetMap）----------
+let map, layer, routeToken = 0;
+function initMap(){
+  if (typeof L === "undefined"){ $("map").innerHTML = '<p class="note">地圖載入失敗，請確認網路連線。</p>'; return; }
+  map = L.map("map").setView([23.7, 121], 7);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:18, attribution:"© OpenStreetMap"}).addTo(map);
+  layer = L.layerGroup().addTo(map);
 }
-function osmRoute(o, d){
-  const a = COORDS[o], b = COORDS[d];
-  if (!a || !b) { osmEmbed(d); return; }
-  const pad = 0.02;
-  const x1 = Math.min(a[1], b[1]) - pad, x2 = Math.max(a[1], b[1]) + pad;
-  const y1 = Math.min(a[0], b[0]) - pad, y2 = Math.max(a[0], b[0]) + pad;
-  $("map").src = `https://www.openstreetmap.org/export/embed.html?bbox=${x1}%2C${y1}%2C${x2}%2C${y2}&layer=mapnik&marker=${b[0]}%2C${b[1]}`;
+const dot = (c, color, text) => L.circleMarker(c, {radius:9, color:"#fff", weight:2, fillColor:color, fillOpacity:1}).bindTooltip(text, {permanent:true, direction:"top"});
+function profileOf(p){ return !p ? "car" : /^YouBike/.test(p.name) ? "bike" : /^步行/.test(p.name) ? "foot" : "car"; }
+function focusPlace(name){
+  if (!map || !COORDS[name]) return;
+  layer.clearLayers(); routeToken++; $("routeInfo").textContent = "";
+  dot(COORDS[name], "#2e7d5b", name).addTo(layer); map.setView(COORDS[name], 14);
 }
+async function drawRoute(o, d, profile){
+  if (!map) return;
+  const a = COORDS[o], b = COORDS[d]; if (!a || !b) return;
+  layer.clearLayers();
+  dot(a, "#2e7d5b", "起點：" + o).addTo(layer);
+  dot(b, "#d9534f", "終點：" + d).addTo(layer);
+  map.fitBounds([a, b], {padding:[50,50]});
+  const tk = ++routeToken, prof = profile || "car";
+  const kind = {car:"道路", bike:"自行車", foot:"步行"}[prof];
+  $("routeInfo").textContent = "路線計算中…";
+  try {
+    const r = await fetch(`https://routing.openstreetmap.de/routed-${prof}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`);
+    const rt = (await r.json()).routes[0]; if (tk !== routeToken) return;
+    L.geoJSON(rt.geometry, {style:{color:"#2e7d5b", weight:5}}).addTo(layer);
+    $("routeInfo").textContent = `圖上為${kind}參考路線：約 ${(rt.distance/1000).toFixed(1)} 公里、${Math.round(rt.duration/60)} 分鐘（非大眾運輸路線，實際轉乘請按「在 Google 地圖開啟」）。`;
+  } catch (e) {
+    if (tk !== routeToken) return;
+    L.polyline([a, b], {color:"#2e7d5b", dashArray:"6 8"}).addTo(layer);
+    $("routeInfo").textContent = "無法取得道路路線，圖上以虛線表示起點到終點。";
+  }
+}
+function previewRoute(){ if (validPlace("origin") && validPlace("dest") && val("origin") !== val("dest")) drawRoute(val("origin"), val("dest")); }
 function mapsLink(){
   if (!current) return null;
   const p = shown[selected];
@@ -222,11 +289,11 @@ function mapsLink(){
   if (p && p.via) u += `&waypoints=${encodeURIComponent(p.via)}`;
   return u;
 }
-function previewRoute(){ osmRoute($("origin").value, $("dest").value); }
 
 // ---------- 查詢與推薦 ----------
 function query(){
-  const o = $("origin").value, d = $("dest").value;
+  if (!validPlace("origin") || !validPlace("dest")){ notify("請從清單選擇起點與終點"); return; }
+  const o = val("origin"), d = val("dest");
   if (o === d){ notify("起點與終點不能相同"); return; }
   current = {origin: o, dest: d};
   const days = Math.min(7, Math.max(1, parseInt($("days").value) || 1));
@@ -235,7 +302,7 @@ function query(){
   shown = r.plans.filter(p => p.days <= days)
     .sort((a,b) => key==="cost" ? a.cost-b.cost : a.minutes-b.minutes);
   selected = 0;
-  renderPlans(); osmRoute(o, d);
+  renderPlans(); drawRoute(o, d, profileOf(shown[0]));
   addHistory(`查詢 ${o}→${d}（${key==="cost"?"最低花費":"最短時間"}，${days}天）`);
 }
 function renderPlans(){
@@ -290,10 +357,9 @@ async function exportTxt(){
 }
 
 // ---------- 事件 ----------
-$("origin").addEventListener("change", previewRoute);
-$("dest").addEventListener("change", previewRoute);
 $("swap").addEventListener("click", ()=>{
-  const o = $("origin").value; $("origin").value = $("dest").value; $("dest").value = o; previewRoute();
+  const o = val("origin"), d = val("dest"); if (!o || !d) return;
+  setPlace("origin", d); setPlace("dest", o); previewRoute();
 });
 $("go").addEventListener("click", query);
 $("export").addEventListener("click", exportTxt);
@@ -301,22 +367,21 @@ $("openMaps").addEventListener("click", ()=>{
   const u = mapsLink();
   if (u) window.open(u, "_blank", "noopener"); else notify("請先查詢推薦");
 });
-$("viewOrigin").addEventListener("click", ()=>osmEmbed($("origin").value));
-$("viewDest").addEventListener("click", ()=>osmEmbed($("dest").value));
+$("viewOrigin").addEventListener("click", ()=>focusPlace(val("origin")));
+$("viewDest").addEventListener("click", ()=>focusPlace(val("dest")));
 $("plans").addEventListener("click", e=>{
   const el = e.target.closest(".plan"); if (!el) return;
-  selected = +el.dataset.i; renderPlans();
+  selected = +el.dataset.i; renderPlans(); drawRoute(current.origin, current.dest, profileOf(shown[selected]));
 });
 $("ranking").addEventListener("click", e=>{
   const a = e.target.closest(".preview"); if (!a) return;
-  e.preventDefault(); osmEmbed(a.dataset.d);
+  e.preventDefault(); focusPlace(a.dataset.d);
   $("map").scrollIntoView({behavior:"smooth", block:"center"});
 });
 
-fillSelect("origin", "台北車站");
-fillSelect("dest", "九份");
-renderRanking();
-previewRoute();
+makePicker("origin"); makePicker("dest");
+setPlace("origin", "台北車站"); setPlace("dest", "九份");
+renderRanking(); initMap(); previewRoute();
 </script>
 </body>
 </html>
